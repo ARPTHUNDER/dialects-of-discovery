@@ -5782,10 +5782,10 @@
     for (var i = 0; i < S * S; i++) {
       var x = i % S;
       var grain = a1[i], blot = a2[i];
-      var v = 0.055 + grain * 0.075 + blot * 0.045;
+      var v = 0.062 + grain * 0.055 + blot * 0.018;
       var u = x / S;
       var band = Math.exp(-Math.pow((u - 0.28) / 0.07, 2)) + Math.exp(-Math.pow((u - 0.72) / 0.07, 2));
-      v -= band * 0.022;
+      v -= band * 0.010;
       v = clamp(v, 0.015, 1);
       d[i * 4] = v * 255 * 1.02; d[i * 4 + 1] = v * 255 * 1.03; d[i * 4 + 2] = v * 255 * 1.1; d[i * 4 + 3] = 255;
       hh[i] = grain * 0.6 + blot * 0.4;
@@ -5799,7 +5799,7 @@
     var w1 = makeFbm(S, 55, 5, 0.55);
     var c2 = cnv(S, S), x2 = c2.getContext('2d'), im2 = x2.createImageData(S, S), d2 = im2.data;
     for (var j = 0; j < S * S; j++) {
-      var v2 = 0.075 + w1[j] * 0.085;
+      var v2 = 0.078 + w1[j] * 0.045;
       d2[j * 4] = v2 * 255 * 0.95; d2[j * 4 + 1] = v2 * 255 * 1.0; d2[j * 4 + 2] = v2 * 255 * 1.12; d2[j * 4 + 3] = 255;
     }
     x2.putImageData(im2, 0, 0);
@@ -5849,24 +5849,21 @@
     TEX.rock = texFrom(c6, true, 8);
     TEX.rockNormal = normalFromHeight(r1, S, 3.2);
 
-    /* building windows */
+    /* building windows: lit floors, warm, sparse */
     var W = 512, H = 512, c7 = cnv(W, H), x7 = c7.getContext('2d');
-    x7.fillStyle = '#06080e'; x7.fillRect(0, 0, W, H);
+    x7.fillStyle = '#05070c'; x7.fillRect(0, 0, W, H);
     var rr = mulberry32(9);
-    var cols = 10, rows = 20, cw = W / cols, ch = H / rows;
+    var cols = 7, rows = 16, cw = W / cols, ch = H / rows;
     for (var by = 0; by < rows; by++) {
+      var floorLit = rr() < 0.34;
       for (var bx = 0; bx < cols; bx++) {
-        var px = bx * cw + cw * 0.22, py = by * ch + ch * 0.24;
-        var ww = cw * 0.56, wh = ch * 0.44;
-        var lit = rr();
-        if (lit > 0.62) {
-          var warm = rr();
-          var a = 0.35 + rr() * 0.45;
-          x7.fillStyle = warm > 0.42 ? 'rgba(255,205,150,' + a + ')' : 'rgba(180,208,236,' + (a * 0.8) + ')';
-        } else if (lit > 0.3) {
-          x7.fillStyle = 'rgba(22,28,40,0.9)';
+        var px = bx * cw + cw * 0.24, py = by * ch + ch * 0.26;
+        var ww = cw * 0.52, wh = ch * 0.40;
+        if (floorLit) {
+          var a = 0.26 + rr() * 0.30;
+          x7.fillStyle = 'rgba(255,186,118,' + a + ')';
         } else {
-          x7.fillStyle = 'rgba(12,16,24,0.95)';
+          x7.fillStyle = 'rgba(9,12,19,0.92)';
         }
         x7.fillRect(px, py, ww, wh);
       }
@@ -5893,11 +5890,24 @@
   }
 
   /* ---------------- sky ---------------- */
-  function skyTexture(stops, sunPos, sunColor, sunSize, cloudiness, seed) {
+  function skyTexture(stops, sunPos, sunColor, sunSize, cloudiness, seed, stars) {
     var W = 1024, H = 512, c = cnv(W, H), ctx = c.getContext('2d');
     var g = ctx.createLinearGradient(0, 0, 0, H);
     for (var i = 0; i < stops.length; i++) g.addColorStop(stops[i][0], stops[i][1]);
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    if (stars) {
+      var sr = mulberry32(seed || 3);
+      ctx.globalCompositeOperation = 'lighter';
+      for (var si = 0; si < stars; si++) {
+        var sx2 = sr() * W, sy2 = sr() * H * 0.5;
+        var a2 = (1 - sy2 / (H * 0.5)) * (0.18 + sr() * 0.5);
+        var rad2 = sr() < 0.9 ? 0.7 : 1.4;
+        ctx.fillStyle = 'rgba(226,236,255,' + a2.toFixed(3) + ')';
+        ctx.beginPath(); ctx.arc(sx2, sy2, rad2, 0, TAU); ctx.fill();
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
 
     if (cloudiness > 0) {
       var n = makeFbm(256, seed || 5, 5, 0.55);
@@ -6159,6 +6169,12 @@
     road.receiveShadow = true;
     scene.add(road);
 
+    var gravel = new THREE.Mesh(buildRibbon(path, {
+      width: function (s, d) { return d.w + 5.0; }, y: (opts.vergeY !== undefined ? opts.vergeY : (opts.y || 0.02) - 0.06) + 0.012, vTile: 14
+    }), new THREE.MeshStandardMaterial({ map: TEX.rock, normalMap: TEX.rockNormal, roughness: 1, metalness: 0.05, color: 0x6a6258 }));
+    gravel.receiveShadow = true;
+    scene.add(gravel);
+
     var verge = new THREE.Mesh(buildRibbon(path, {
       width: function (s, d) { return d.w + (opts.vergePad || 46); }, y: (opts.vergeY !== undefined ? opts.vergeY : (opts.y || 0.02) - 0.06), vTile: 40
     }), makeVergeMaterial(opts.verge || 'grass'));
@@ -6227,7 +6243,7 @@
     var rnd = mulberry32(31);
     var rockGeo = new THREE.IcosahedronGeometry(1, 1);
     var rockMat = new THREE.MeshStandardMaterial({
-      map: TEX.rock, normalMap: TEX.rockNormal, roughness: 0.92, metalness: 0.02, color: 0x8f9c8a, flatShading: true
+      map: TEX.rock, normalMap: TEX.rockNormal, roughness: 0.95, metalness: 0.02, color: 0x49524b, flatShading: true
     });
     var N = 150;
     var rocks = new THREE.InstancedMesh(rockGeo, rockMat, N);
@@ -6333,15 +6349,15 @@
     var group = new THREE.Group();
     var rnd = mulberry32(77);
     var winMat = new THREE.MeshStandardMaterial({
-      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffe6c4, emissiveIntensity: 0.55,
-      color: 0x0d1420, roughness: 0.55, metalness: 0.35
+      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffe6c4, emissiveIntensity: 0.75,
+      color: 0x0a0f18, roughness: 0.92, metalness: 0.02
     });
     var variants = [
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.BoxGeometry(1, 1, 1),
       new THREE.BoxGeometry(1, 1, 1)
     ];
-    var uvScale = [[1.4, 3.2], [1.8, 4.0], [1.1, 2.6]];
+    var uvScale = [[3.0, 7.0], [3.6, 8.0], [2.4, 6.0]];
     for (var v = 0; v < 3; v++) {
       var uv = variants[v].attributes.uv;
       for (var i = 0; i < uv.count; i++) {
@@ -6434,7 +6450,7 @@
     var rnd = mulberry32(133);
     var sandMat = new THREE.MeshStandardMaterial({
       map: TEX.sand, normalMap: TEX.sandNormal, roughness: 0.95, metalness: 0.0,
-      color: 0xffffff, emissive: 0x3a1a08, emissiveIntensity: 0.30
+      color: 0x8a6a4e, emissive: 0x1a0c04, emissiveIntensity: 0.12
     });
 
     /* dunes: displaced planes placed beside the road */
@@ -6600,7 +6616,7 @@
 
     /* spotlights */
     for (var l = 0; l < 4; l++) {
-      var cone = lightCone(0xfff2e0, 26, 9, 0.09);
+      var cone = lightCone(0xfff2e0, 26, 9, 0.05);
       var off = (l - 1.5) * 11;
       cone.position.set(origin.x + right.x * off, 24, origin.z - 18 + right.z * off);
       cone.rotation.x = PI;
@@ -6726,9 +6742,9 @@
         } else if (n === 'tyre') {
           m.color.setHex(0x0a0a0c); m.roughness = 0.95; m.metalness = 0.02;
         } else if (n === 'headlight') {
-          m.emissive = new THREE.Color(0xfff2dc); m.emissiveIntensity = 1.4;
+          m.emissive = new THREE.Color(0xfff2dc); m.emissiveIntensity = 0.85;
         } else if (n === 'taillight') {
-          m.emissive = new THREE.Color(0xff1020); m.emissiveIntensity = 1.6;
+          m.emissive = new THREE.Color(0xd2081a); m.emissiveIntensity = 0.65;
         } else if (n === 'signal') {
           m.color.setHex(0x3a2a22); m.emissive = new THREE.Color(0x110800); m.emissiveIntensity = 0.2;
         } else if (n === 'trim') {
@@ -7039,7 +7055,7 @@
     var g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     var m = new THREE.PointsMaterial({
-      color: 0xcfd8dd, size: 0.55, transparent: true, opacity: 0.5,
+      color: 0xcfd8dd, size: 0.24, transparent: true, opacity: 0.10,
       depthWrite: false, blending: THREE.AdditiveBlending, sizeAttenuation: true
     });
     var pts = new THREE.Points(g, m);
@@ -7085,10 +7101,10 @@
       return t;
     }
     var skies = {
-      start: skyTexture([[0, '#0a1018'], [0.30, '#1d2a36'], [0.46, '#43525c'], [0.505, '#8c7a68'], [0.54, '#2e2c2c'], [1, '#0d0f12']], [0.5, 0.53], 'rgba(255,190,150,0.75)', 0.055, 0.30, 3),
-      monsoon: skyTexture([[0, '#0e1a1c'], [0.38, '#25403c'], [0.54, '#7d9c92'], [1, '#101a19']], null, null, 0, 0.75, 8),
-      city: skyTexture([[0, '#03050c'], [0.40, '#0a1224'], [0.55, '#2a2140'], [1, '#05060c']], null, null, 0, 0.25, 12),
-      desert: skyTexture([[0, '#0e1a2b'], [0.34, '#22303f'], [0.46, '#5d4c45'], [0.505, '#b5714e'], [0.545, '#dda269'], [0.585, '#4a332a'], [1, '#191311']], [0.5, 0.53], 'rgba(255,236,205,0.8)', 0.07, 0.20, 21)
+      start: skyTexture([[0, '#05080f'], [0.22, '#0d1521'], [0.40, '#1b2836'], [0.475, '#3d4a52'], [0.497, '#8a7a63'], [0.508, '#c9a173'], [0.53, '#2b2620'], [1, '#080a0d']], [0.5, 0.505], 'rgba(255,196,150,0.55)', 0.045, 0.18, 3, 40),
+      monsoon: skyTexture([[0, '#05090b'], [0.30, '#101c20'], [0.46, '#26383a'], [0.50, '#5c6d68'], [0.53, '#20282a'], [1, '#070a0b']], null, null, 0, 0.55, 8, 0),
+      city: skyTexture([[0, '#010206'], [0.26, '#04070f'], [0.44, '#0a1220'], [0.495, '#1d2436'], [0.508, '#3a3048'], [0.53, '#0a0c14'], [1, '#04060a']], null, null, 0, 0.10, 12, 220),
+      desert: skyTexture([[0, '#060a14'], [0.24, '#0f1a2a'], [0.42, '#2b3448'], [0.478, '#6b5a52'], [0.497, '#b8834f'], [0.512, '#e0a86a'], [0.54, '#3a2a22'], [1, '#0d0a09']], [0.5, 0.512], 'rgba(255,214,170,0.6)', 0.05, 0.14, 21, 90)
     };
     var envs = {};
     for (var k in skies) envs[k] = env(skies[k]);
@@ -7221,7 +7237,7 @@
 
   var ENV = {
     start: {
-      fog: 0x39414a, density: 0.0062, sky: 'start',
+      fog: 0x2b3440, density: 0.0135, sky: 'start',
       hemiSky: 0xcfe0ea, hemiGround: 0x2b333a, hemiInt: 0.85,
       dirColor: 0xffd9b0, dirInt: 0.9, dirPos: [-60, 70, 40],
       tint: [1.0, 0.99, 0.97], exposure: 0.92, sat: 1.02, contrast: 1.02, vignette: 0.42,
@@ -7834,7 +7850,7 @@
     updateForkUI();
 
     /* world updates */
-    var nearFork = (G.pathKey === 'start' && G.s > PATHS.start.length - 420);
+    var nearFork = (G.pathKey === 'start' && G.s > PATHS.start.length - 210);
     var onRoute = G.pathKey === 'monsoon' || G.pathKey === 'city' || G.pathKey === 'desert';
     world.monsoon.group.visible = nearFork || G.pathKey === 'monsoon';
     world.city.group.visible = nearFork || G.pathKey === 'city';
