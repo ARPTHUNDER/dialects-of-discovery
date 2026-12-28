@@ -6146,7 +6146,7 @@
       return new THREE.MeshStandardMaterial({ map: TEX.sand, normalMap: TEX.sandNormal, roughness: 1, metalness: 0, color: 0xffffff });
     }
     if (kind === 'grass') {
-      return new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal, roughness: 1, metalness: 0.05, color: 0x9aa79a });
+      return new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal, roughness: 1, metalness: 0.05, color: 0x74836f });
     }
     return new THREE.MeshStandardMaterial({ map: TEX.asphalt, roughness: 1, metalness: 0.1, color: 0x2a2f38 });
   }
@@ -6333,8 +6333,8 @@
     var group = new THREE.Group();
     var rnd = mulberry32(77);
     var winMat = new THREE.MeshStandardMaterial({
-      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffffff, emissiveIntensity: 1.0,
-      color: 0x121a28, roughness: 0.55, metalness: 0.35
+      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffe6c4, emissiveIntensity: 0.55,
+      color: 0x0d1420, roughness: 0.55, metalness: 0.35
     });
     var variants = [
       new THREE.BoxGeometry(1, 1, 1),
@@ -6715,8 +6715,8 @@
         m.envMapIntensity = 1.25;
         var n = (m.name || '').toLowerCase();
         if (n === 'paint') {
-          m.color.setHex(0xa80c18);
-          m.metalness = 0.38; m.roughness = 0.32; m.envMapIntensity = 0.85;
+          m.color.setHex(0x3d0609);
+          m.metalness = 0.14; m.roughness = 0.46; m.envMapIntensity = 0.28;
           paintMat = m;
         } else if (n === 'glass') {
           m.color.setHex(0x080b11); m.metalness = 0.95; m.roughness = 0.08;
@@ -6770,6 +6770,119 @@
   }
 
   /* ---------------- car ---------------- */
+
+  /* ---------------- the fork: three carriageways, gore islands, gantry ---------------- */
+  function forkSubPath(offset, from, to, w) {
+    return { length: to - from, at: function (t) {
+      var d = PATHS.start.at(from + t);
+      return { p: { x: d.p.x + d.n.x * offset, z: d.p.z + d.n.z * offset }, n: d.n, t: d.t, w: w };
+    } };
+  }
+
+  function chevronTexture() {
+    var c = document.createElement('canvas'); c.width = 128; c.height = 160;
+    var x = c.getContext('2d');
+    x.clearRect(0, 0, 128, 160);
+    x.strokeStyle = 'rgba(238,240,244,0.92)'; x.lineWidth = 17; x.lineCap = 'butt';
+    for (var i = 0; i < 2; i++) {
+      var y0 = 18 + i * 62;
+      x.beginPath(); x.moveTo(14, y0 + 46); x.lineTo(64, y0); x.lineTo(114, y0 + 46); x.stroke();
+    }
+    var t = new THREE.CanvasTexture(c);
+    t.anisotropy = 8;
+    return t;
+  }
+
+  function signTexture(name, sub) {
+    var c = document.createElement('canvas'); c.width = 640; c.height = 220;
+    var x = c.getContext('2d');
+    x.fillStyle = '#0a0b0d'; x.fillRect(0, 0, 640, 220);
+    x.fillStyle = '#141619'; x.fillRect(10, 10, 620, 200);
+    x.fillStyle = '#e0202f'; x.fillRect(10, 186, 620, 5);
+    x.fillStyle = '#f2f3f5'; x.textAlign = 'center';
+    x.font = '600 54px Helvetica, Arial, sans-serif';
+    x.fillText(name, 320, 104);
+    x.fillStyle = '#9aa0a8'; x.font = '400 30px Helvetica, Arial, sans-serif';
+    x.fillText(sub, 320, 158);
+    var t = new THREE.CanvasTexture(c);
+    t.anisotropy = 8;
+    return t;
+  }
+
+  function buildFork(scene) {
+    var FROM = 452, TO = 628, L = TO - FROM;
+    var laneW = 11.5;
+    var tarmac = makeRoadMaterial('dry');
+    var grassMat = makeVergeMaterial('grass');
+    var lanes = [-16, 0, 16];
+
+    lanes.forEach(function (off) {
+      var g = buildRibbon(forkSubPath(off, FROM, TO, laneW), { width: laneW, y: 0.058, vTile: 9, step: 2.0 });
+      var m = new THREE.Mesh(g, tarmac); m.receiveShadow = true; scene.add(m);
+      /* white edge lines down each carriageway */
+      [-1, 1].forEach(function (side) {
+        var e = buildRibbon(forkSubPath(off + side * (laneW / 2 - 0.35), FROM, TO, 0.16), { width: 0.16, y: 0.066, vTile: 6, step: 2.0 });
+        var em = new THREE.Mesh(e, new THREE.MeshBasicMaterial({ color: 0xdfe6ea }));
+        scene.add(em);
+      });
+    });
+
+    /* gore islands: grass wedges that open between the carriageways */
+    [-8, 8].forEach(function (off) {
+      var g = buildRibbon(forkSubPath(off, FROM, TO, 7), {
+        width: function (t) { var u = clamp(t / L, 0, 1); return 0.5 + u * u * 6.6; },
+        y: 0.052, vTile: 18, step: 2.0
+      });
+      var m = new THREE.Mesh(g, grassMat); m.receiveShadow = true; scene.add(m);
+    });
+
+    /* chevrons painted in each lane mouth, pointing into the branch */
+    var chev = chevronTexture();
+    var chevMat = new THREE.MeshBasicMaterial({ map: chev, transparent: true, depthWrite: false });
+    var chevGeo = new THREE.PlaneGeometry(2.6, 3.4);
+    lanes.forEach(function (off) {
+      for (var k = 0; k < 5; k++) {
+        var t = 24 + k * 17;
+        var d = PATHS.start.at(FROM + t);
+        var pl = new THREE.Mesh(chevGeo, chevMat);
+        pl.position.set(d.p.x + d.n.x * off, 0.072, d.p.z + d.n.z * off);
+        pl.rotation.x = -PI / 2;
+        pl.rotation.z = Math.atan2(d.t.x, d.t.z);
+        scene.add(pl);
+      }
+    });
+
+    /* overhead gantry with three named signs */
+    var gd = PATHS.start.at(556);
+    var gantry = new THREE.Group();
+    var postMat = new THREE.MeshStandardMaterial({ color: 0x14161a, metalness: 0.7, roughness: 0.45 });
+    [-1, 1].forEach(function (side) {
+      var post = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 9.4, 12), postMat);
+      post.position.set(gd.p.x + gd.n.x * side * 27, 4.7, gd.p.z + gd.n.z * side * 27);
+      post.castShadow = true; gantry.add(post);
+    });
+    var beam = new THREE.Mesh(new THREE.BoxGeometry(56, 0.7, 0.7), postMat);
+    beam.position.set(gd.p.x, 9.0, gd.p.z);
+    beam.rotation.y = Math.atan2(gd.t.x, gd.t.z);
+    gantry.add(beam);
+
+    var names = [['MONSOON GHAT', 'RAIN'], ['NIGHT CITY', 'LIGHT'], ['DESERT DUSK', 'DISTANCE']];
+    lanes.forEach(function (off, i) {
+      var panel = new THREE.Mesh(
+        new THREE.PlaneGeometry(9.8, 3.4),
+        new THREE.MeshBasicMaterial({ map: signTexture(names[i][0], names[i][1]), toneMapped: false })
+      );
+      panel.position.set(gd.p.x + gd.n.x * off, 7.1, gd.p.z + gd.n.z * off);
+      panel.rotation.y = Math.atan2(gd.t.x, gd.t.z) + PI + (off < 0 ? 0.14 : (off > 0 ? -0.14 : 0));
+      gantry.add(panel);
+      var lamp = glowSprite(0xff2534, 2.6, 0.5);
+      lamp.position.set(gd.p.x + gd.n.x * off, 5.4, gd.p.z + gd.n.z * off + 0.6);
+      gantry.add(lamp);
+    });
+    scene.add(gantry);
+    return gantry;
+  }
+
   function buildCar() {
     var root = new THREE.Group();
     var keyLight = new THREE.PointLight(0xfff0e0, 1.8, 26, 2);
@@ -7040,16 +7153,22 @@
   function loadCarModel() {
     try {
       var l = new THREE.GLTFLoader();
+      console.log('CARLOAD start, loader=' + (typeof THREE.GLTFLoader));
       l.load('car.glb', function (gltf) {
-        var next = buildCarFromModel(gltf);
-        next.root.position.copy(car.root.position);
-        next.root.rotation.copy(car.root.rotation);
-        next.tilt.rotation.copy(car.tilt.rotation);
-        scene.remove(car.root);
-        car = next;
-        scene.add(car.root);
-        car.pool.material.opacity = (G.envTarget && G.envTarget.pool) || 0.1;
-      }, undefined, function (e) { console.warn('car model failed, keeping fallback', e && e.message); });
+        try {
+          console.log('CARLOAD parsed, scene kids=' + gltf.scene.children.length);
+          var next = buildCarFromModel(gltf);
+          console.log('CARLOAD built, model=' + (!!next.model) + ' pool=' + (!!next.pool));
+          next.root.position.copy(car.root.position);
+          next.root.rotation.copy(car.root.rotation);
+          next.tilt.rotation.copy(car.tilt.rotation);
+          scene.remove(car.root);
+          car = next;
+          scene.add(car.root);
+          car.pool.material.opacity = (G.envTarget && G.envTarget.pool) || 0.1;
+          console.log('CARLOAD swapped');
+        } catch (err) { console.error('CARBUILD THREW: ' + (err && err.message) + ' @ ' + ((err && err.stack) || '').split('\n')[1]); }
+      }, function (pr) { console.log('CARLOAD prog ' + (pr && pr.loaded)); }, function (e) { console.warn('car model failed, keeping fallback', e && e.message); });
     } catch (e) { console.warn('GLTF unavailable', e); }
   }
 
@@ -7105,7 +7224,7 @@
       fog: 0x39414a, density: 0.0062, sky: 'start',
       hemiSky: 0xcfe0ea, hemiGround: 0x2b333a, hemiInt: 0.85,
       dirColor: 0xffd9b0, dirInt: 0.9, dirPos: [-60, 70, 40],
-      tint: [1.0, 0.99, 0.97], exposure: 1.05, sat: 1.02, contrast: 1.02, vignette: 0.42,
+      tint: [1.0, 0.99, 0.97], exposure: 0.92, sat: 1.02, contrast: 1.02, vignette: 0.42,
       puddle: 0.0, pool: 0.08
     },
     monsoon: {
@@ -7208,7 +7327,7 @@
     }
     edgeLines(PATHS.start, 0xdfe6ea, 0.045);
     edgeLines(PATHS.monsoon, 0xd8e6e0, 0.048);
-    edgeLines(PATHS.city, 0xff3d7a, 0.052);
+    edgeLines(PATHS.city, 0xcfd6de, 0.052);
     edgeLines(PATHS.desert, 0xe8c79a, 0.055);
     edgeLines(PATHS.finish, 0xdfe6ea, 0.048);
 
@@ -7280,6 +7399,7 @@
     stage = buildStage(scene, PATHS.finish);
     scene.add(stage.group);
 
+    buildFork(scene);
     car = buildCar();
     scene.add(car.root);
     loadCarModel();
