@@ -1644,8 +1644,10 @@
     postScene.add(quad);
 
     applyEnv('start', true);
+    lastW = window.innerWidth; lastH = window.innerHeight;
     onResize();
     window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', function () { setTimeout(onResize, 250); });
 
     G.path = PATHS.start;
     G.carPos.set(0, 0, 0);
@@ -2033,7 +2035,11 @@
     SFX.update(G.speedNorm, G.pathKey, G.phase === 'drive' || G.phase === 'finishing');
   }
 
+  var lastW = 0, lastH = 0;
   function render() {
+    if (window.innerWidth !== lastW || window.innerHeight !== lastH) {
+      lastW = window.innerWidth; lastH = window.innerHeight; onResize();
+    }
     if (!IS_MOBILE || frame % 2 === 0) refl.render(scene, camera);
     renderer.setRenderTarget(postRT);
     renderer.clear();
