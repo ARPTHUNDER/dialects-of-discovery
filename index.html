@@ -730,7 +730,7 @@
     rocks.castShadow = true; rocks.receiveShadow = true;
     var dummy = new THREE.Object3D();
     for (var i = 0; i < N; i++) {
-      var s = (i / N) * path.length;
+      var s = 150 + (i / N) * (path.length - 150);
       var d = path.at(s);
       var side = i % 2 ? 1 : -1;
       var dist = 26 + rnd() * 70;
@@ -753,7 +753,7 @@
     var leaves = new THREE.InstancedMesh(leafGeo, leafMat, TN);
     leaves.castShadow = true;
     for (var j = 0; j < TN; j++) {
-      var s2 = (j / TN) * path.length + rnd() * 6;
+      var s2 = 150 + (j / TN) * (path.length - 150) + rnd() * 6;
       var dd = path.at(clamp(s2, 0, path.length));
       var sd = j % 2 ? 1 : -1;
       var ds = 15 + rnd() * 22;
@@ -850,10 +850,10 @@
       var mesh = new THREE.InstancedMesh(variants[vi], winMat, counts[vi]);
       mesh.castShadow = false; mesh.receiveShadow = false;
       for (var i2 = 0; i2 < counts[vi]; i2++) {
-        var s = (i2 / counts[vi]) * path.length + rnd() * 8;
+        var s = 160 + (i2 / counts[vi]) * (path.length - 160) + rnd() * 8;
         var d = path.at(clamp(s, 0, path.length));
         var side = i2 % 2 ? 1 : -1;
-        var dist = 24 + rnd() * 55;
+        var dist = 32 + rnd() * 58;
         var w = 8 + rnd() * 16, h = 14 + rnd() * 70, dp = 8 + rnd() * 16;
         dummy.position.set(d.p.x + d.n.x * dist * side, h / 2 - 0.5, d.p.z + d.n.z * dist * side);
         dummy.scale.set(w, h, dp);
@@ -930,10 +930,10 @@
 
     /* dunes: displaced planes placed beside the road */
     for (var i = 0; i < 12; i++) {
-      var s = (i / 12) * path.length + 30;
+      var s = 190 + (i / 12) * (path.length - 190);
       var d = path.at(clamp(s, 0, path.length));
       var side = i % 2 ? 1 : -1;
-      var dist = 45 + rnd() * 70;
+      var dist = 62 + rnd() * 80;
       var geo = new THREE.PlaneGeometry(150, 150, 34, 34);
       var n = makeFbm(64, 900 + i, 4, 0.55);
       var pos = geo.attributes.position;
@@ -961,7 +961,7 @@
     rocks.castShadow = true;
     var dummy = new THREE.Object3D();
     for (var r = 0; r < RN; r++) {
-      var s2 = (r / RN) * path.length + rnd() * 10;
+      var s2 = 170 + (r / RN) * (path.length - 170) + rnd() * 10;
       var d2 = path.at(clamp(s2, 0, path.length));
       var sd = r % 2 ? 1 : -1;
       var ds = 20 + rnd() * 55;
@@ -979,7 +979,7 @@
     var SN = 90;
     var shrubs = new THREE.InstancedMesh(shrubGeo, shrubMat, SN);
     for (var q = 0; q < SN; q++) {
-      var s5 = (q / SN) * path.length + rnd() * 12;
+      var s5 = 170 + (q / SN) * (path.length - 170) + rnd() * 12;
       var d5 = path.at(clamp(s5, 0, path.length));
       var sdd = q % 2 ? 1 : -1;
       dummy.position.set(d5.p.x + d5.n.x * (13 + rnd() * 30) * sdd, 0.4, d5.p.z + d5.n.z * (13 + rnd() * 30) * sdd);
@@ -1001,7 +1001,7 @@
     var dg = new THREE.BufferGeometry();
     dg.setAttribute('position', new THREE.BufferAttribute(dp, 3));
     var dm = new THREE.PointsMaterial({
-      map: TEX.glow, color: 0xffcf9a, size: 0.75, transparent: true, opacity: 0.16,
+      map: TEX.glow, color: 0xffcf9a, size: 0.42, transparent: true, opacity: 0.13,
       blending: THREE.AdditiveBlending, depthWrite: false, sizeAttenuation: true
     });
     var dust = new THREE.Points(dg, dm);
@@ -2014,8 +2014,8 @@
     world.monsoon.group.visible = nearFork || G.pathKey === 'monsoon';
     world.city.group.visible = nearFork || G.pathKey === 'city';
     world.desert.group.visible = nearFork || G.pathKey === 'desert';
-    world.monsoon.setActive(G.pathKey === 'monsoon' || nearFork);
-    world.desert.setActive(G.pathKey === 'desert' || nearFork);
+    world.monsoon.setActive(G.pathKey === 'monsoon');
+    world.desert.setActive(G.pathKey === 'desert');
     world.monsoon.update(G.t, G.carPos);
     world.desert.update(G.t, G.carPos);
     stage.update(dt);
