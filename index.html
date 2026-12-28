@@ -5770,6 +5770,33 @@
     return texFrom(c, false);
   }
 
+  /* macro variation: a second, much larger sample of the same noise, so a surface
+     keeps tonal structure at chase-camera distance instead of averaging to one tone */
+  function addMacro(mat, su, sv, str) {
+    if (!mat || !mat.map) return mat;
+    var tex = mat.map;
+    mat.onBeforeCompile = function (shader) {
+      shader.uniforms.tMacro = { value: tex };
+      shader.uniforms.uMacroScale = { value: new THREE.Vector2(su, sv) };
+      shader.uniforms.uMacroStr = { value: str };
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>',
+          '#include <common>\nuniform sampler2D tMacro; uniform vec2 uMacroScale; uniform float uMacroStr;')
+        .replace('#include <map_fragment>', [
+          '#include <map_fragment>',
+          'vec2 mUvA = vUv * uMacroScale;',
+          'vec2 mUvB = vUv * uMacroScale * 3.7 + vec2(0.37, 0.61);',
+          'float mA = texture2D(tMacro, mUvA).r;',
+          'float mB = texture2D(tMacro, mUvB).r;',
+          'float mN = clamp(mA * 0.70 + mB * 0.30, 0.0, 1.0);',
+          'mN = smoothstep(0.18, 0.86, mN);',
+          'diffuseColor.rgb *= mix(1.0 - uMacroStr, 1.0 + uMacroStr, mN);'
+        ].join('\n'));
+    };
+    mat.customProgramCacheKey = function () { return 'macro_' + su + '_' + sv + '_' + str; };
+    return mat;
+  }
+
   /* ---------------- texture library ---------------- */
   var TEX = {};
   function buildTextures() {
@@ -5782,7 +5809,7 @@
     for (var i = 0; i < S * S; i++) {
       var x = i % S;
       var grain = a1[i], blot = a2[i];
-      var v = 0.062 + grain * 0.055 + blot * 0.018;
+      var v = 0.026 + grain * 0.068 + blot * 0.086;
       var u = x / S;
       var band = Math.exp(-Math.pow((u - 0.28) / 0.07, 2)) + Math.exp(-Math.pow((u - 0.72) / 0.07, 2));
       v -= band * 0.010;
@@ -5792,14 +5819,14 @@
     }
     ctx.putImageData(img, 0, 0);
     TEX.asphalt = texFrom(c, true, 8);
-    TEX.asphaltNormal = normalFromHeight(hh, S, 2.4);
+    TEX.asphaltNormal = normalFromHeight(hh, S, 3.4);
     TEX.asphaltRough = greyCanvas(a2, S, 0.30, 0.62);
 
     /* wet asphalt */
     var w1 = makeFbm(S, 55, 5, 0.55);
     var c2 = cnv(S, S), x2 = c2.getContext('2d'), im2 = x2.createImageData(S, S), d2 = im2.data;
     for (var j = 0; j < S * S; j++) {
-      var v2 = 0.078 + w1[j] * 0.045;
+      var v2 = 0.042 + Math.pow(w1[j], 1.12) * 0.098;
       d2[j * 4] = v2 * 255 * 0.95; d2[j * 4 + 1] = v2 * 255 * 1.0; d2[j * 4 + 2] = v2 * 255 * 1.12; d2[j * 4 + 3] = 255;
     }
     x2.putImageData(im2, 0, 0);
@@ -5821,33 +5848,33 @@
     var c4 = cnv(S, S), x4 = c4.getContext('2d'), im4 = x4.createImageData(S, S), d4 = im4.data;
     for (var m = 0; m < S * S; m++) {
       var t = s1[m] * 0.6 + s2[m] * 0.4;
-      d4[m * 4] = (150 + t * 70); d4[m * 4 + 1] = (104 + t * 62); d4[m * 4 + 2] = (64 + t * 46); d4[m * 4 + 3] = 255;
+      d4[m * 4] = (92 + t * 156); d4[m * 4 + 1] = (56 + t * 124); d4[m * 4 + 2] = (28 + t * 96); d4[m * 4 + 3] = 255;
     }
     x4.putImageData(im4, 0, 0);
     TEX.sand = texFrom(c4, true, 8);
-    TEX.sandNormal = normalFromHeight(s2, S, 1.2);
+    TEX.sandNormal = normalFromHeight(s2, S, 1.9);
 
     /* wet earth / grass */
     var g1 = makeFbm(S, 313, 5, 0.55);
     var c5 = cnv(S, S), x5 = c5.getContext('2d'), im5 = x5.createImageData(S, S), d5 = im5.data;
     for (var n = 0; n < S * S; n++) {
       var tg = g1[n];
-      d5[n * 4] = 22 + tg * 34; d5[n * 4 + 1] = 32 + tg * 52; d5[n * 4 + 2] = 22 + tg * 26; d5[n * 4 + 3] = 255;
+      d5[n * 4] = 26 + tg * 58; d5[n * 4 + 1] = 34 + tg * 88; d5[n * 4 + 2] = 24 + tg * 46; d5[n * 4 + 3] = 255;
     }
     x5.putImageData(im5, 0, 0);
     TEX.grass = texFrom(c5, true, 8);
-    TEX.grassNormal = normalFromHeight(g1, S, 1.6);
+    TEX.grassNormal = normalFromHeight(g1, S, 2.6);
 
     /* rock */
     var r1 = makeFbm(S, 181, 6, 0.5);
     var c6 = cnv(S, S), x6 = c6.getContext('2d'), im6 = x6.createImageData(S, S), d6 = im6.data;
     for (var q = 0; q < S * S; q++) {
       var tr = r1[q];
-      d6[q * 4] = 34 + tr * 52; d6[q * 4 + 1] = 38 + tr * 54; d6[q * 4 + 2] = 34 + tr * 46; d6[q * 4 + 3] = 255;
+      d6[q * 4] = 22 + tr * 76; d6[q * 4 + 1] = 26 + tr * 80; d6[q * 4 + 2] = 22 + tr * 68; d6[q * 4 + 3] = 255;
     }
     x6.putImageData(im6, 0, 0);
     TEX.rock = texFrom(c6, true, 8);
-    TEX.rockNormal = normalFromHeight(r1, S, 3.2);
+    TEX.rockNormal = normalFromHeight(r1, S, 3.8);
 
     /* building windows: lit floors, warm, sparse */
     var W = 512, H = 512, c7 = cnv(W, H), x7 = c7.getContext('2d');
@@ -6096,7 +6123,8 @@
         uTexMat: { value: refl.texMat },
         uTint: { value: new THREE.Color(tint) },
         uStrength: { value: strength },
-        uMaskRepeat: { value: maskRepeat || 1 }
+        uMaskRepeat: { value: maskRepeat || 1 },
+        tGrain: { value: TEX.rock }
       },
       vertexShader: [
         'uniform mat4 uTexMat; uniform float uMaskRepeat;',
@@ -6109,12 +6137,14 @@
         '}'
       ].join('\n'),
       fragmentShader: [
-        'uniform sampler2D tReflect; uniform sampler2D tMask;',
+        'uniform sampler2D tReflect; uniform sampler2D tMask; uniform sampler2D tGrain;',
         'uniform vec3 uTint; uniform float uStrength;',
         'varying vec4 vUvP; varying vec2 vM;',
         'void main(){',
         '  vec2 uv = vUvP.xy / max(vUvP.w, 0.0001);',
         '  float m = texture2D(tMask, vM).r;',
+        '  float gr = texture2D(tGrain, vM * 2.7).r * 0.65 + texture2D(tGrain, vM * 0.9 + vec2(0.21, 0.43)).r * 0.35;',
+        '  m = m * (0.42 + 1.25 * gr);',
         '  m = smoothstep(0.46, 0.86, m);',
         '  vec3 refl = texture2D(tReflect, clamp(uv, 0.001, 0.999)).rgb;',
         '  float a = m * uStrength;',
@@ -6147,16 +6177,21 @@
         roughness: 1.0, metalness: 0.25, envMapIntensity: 0.7, color: 0xbfc3c8
       });
     }
+    addMacro(mat, 0.9, 0.085, 0.34);
     if (mat.map) { mat.map.repeat.set(1, 1); mat.normalMap.repeat.set(3, 1); }
     return mat;
   }
 
   function makeVergeMaterial(kind) {
     if (kind === 'sand') {
-      return new THREE.MeshStandardMaterial({ map: TEX.sand, normalMap: TEX.sandNormal, roughness: 1, metalness: 0, color: 0xffffff });
+      var mS = new THREE.MeshStandardMaterial({ map: TEX.sand, normalMap: TEX.sandNormal, roughness: 1, metalness: 0, color: 0xffffff });
+      addMacro(mS, 0.55, 0.05, 0.30);
+      return mS;
     }
     if (kind === 'grass') {
-      return new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal, roughness: 1, metalness: 0.05, color: 0x74836f });
+      var mG = new THREE.MeshStandardMaterial({ map: TEX.grass, normalMap: TEX.grassNormal, roughness: 1, metalness: 0.05, color: 0x74836f });
+      addMacro(mG, 0.6, 0.045, 0.40);
+      return mG;
     }
     return new THREE.MeshStandardMaterial({ map: TEX.asphalt, roughness: 1, metalness: 0.1, color: 0x2a2f38 });
   }
@@ -6169,9 +6204,11 @@
     road.receiveShadow = true;
     scene.add(road);
 
+    var gravelMat = new THREE.MeshStandardMaterial({ map: TEX.rock, normalMap: TEX.rockNormal, roughness: 1, metalness: 0.05, color: 0x6a6258 });
+    addMacro(gravelMat, 1.6, 0.14, 0.34);
     var gravel = new THREE.Mesh(buildRibbon(path, {
       width: function (s, d) { return d.w + 5.0; }, y: (opts.vergeY !== undefined ? opts.vergeY : (opts.y || 0.02) - 0.06) + 0.012, vTile: 14
-    }), new THREE.MeshStandardMaterial({ map: TEX.rock, normalMap: TEX.rockNormal, roughness: 1, metalness: 0.05, color: 0x6a6258 }));
+    }), gravelMat);
     gravel.receiveShadow = true;
     scene.add(gravel);
 
@@ -6243,9 +6280,10 @@
     var rnd = mulberry32(31);
     var rockGeo = new THREE.IcosahedronGeometry(1, 1);
     var rockMat = new THREE.MeshStandardMaterial({
-      map: TEX.rock, normalMap: TEX.rockNormal, roughness: 0.95, metalness: 0.02, color: 0x49524b, flatShading: true
+      map: TEX.rock, normalMap: TEX.rockNormal, roughness: 0.95, metalness: 0.02, color: 0x39443c, flatShading: false
     });
-    var N = 150;
+    addMacro(rockMat, 1.2, 0.9, 0.34);
+    var N = 230;
     var rocks = new THREE.InstancedMesh(rockGeo, rockMat, N);
     rocks.castShadow = true; rocks.receiveShadow = true;
     var dummy = new THREE.Object3D();
@@ -6253,10 +6291,10 @@
       var s = 150 + (i / N) * (path.length - 150);
       var d = path.at(s);
       var side = i % 2 ? 1 : -1;
-      var dist = 26 + rnd() * 70;
-      var h = 8 + rnd() * 34;
+      var dist = 42 + rnd() * 115;
+      var h = 5 + rnd() * 15;
       dummy.position.set(d.p.x + d.n.x * dist * side, h * 0.30 - 2, d.p.z + d.n.z * dist * side);
-      dummy.scale.set(10 + rnd() * 26, h, 10 + rnd() * 24);
+      dummy.scale.set(7 + rnd() * 14, h, 7 + rnd() * 13);
       dummy.rotation.set(rnd() * 0.4, rnd() * TAU, rnd() * 0.4);
       dummy.updateMatrix();
       rocks.setMatrixAt(i, dummy.matrix);
@@ -6267,7 +6305,8 @@
     var trunkGeo = new THREE.CylinderGeometry(0.22, 0.34, 3.2, 5);
     var trunkMat = new THREE.MeshStandardMaterial({ color: 0x2a241c, roughness: 1 });
     var leafGeo = new THREE.ConeGeometry(2.2, 7.5, 7);
-    var leafMat = new THREE.MeshStandardMaterial({ color: 0x1c3222, roughness: 0.95, flatShading: true });
+    var leafMat = new THREE.MeshStandardMaterial({ map: TEX.grass, color: 0x24402a, roughness: 0.95 });
+    addMacro(leafMat, 2.2, 2.2, 0.28);
     var TN = 110;
     var trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, TN);
     var leaves = new THREE.InstancedMesh(leafGeo, leafMat, TN);
@@ -6450,8 +6489,9 @@
     var rnd = mulberry32(133);
     var sandMat = new THREE.MeshStandardMaterial({
       map: TEX.sand, normalMap: TEX.sandNormal, roughness: 0.95, metalness: 0.0,
-      color: 0x8a6a4e, emissive: 0x1a0c04, emissiveIntensity: 0.12
+      color: 0x8a6a4e, emissive: 0x140a04, emissiveIntensity: 0.05
     });
+    addMacro(sandMat, 0.6, 0.055, 0.32);
 
     /* dunes: displaced planes placed beside the road */
     for (var i = 0; i < 12; i++) {
@@ -6480,7 +6520,8 @@
 
     /* rocks */
     var rockGeo = new THREE.IcosahedronGeometry(1, 0);
-    var rockMat = new THREE.MeshStandardMaterial({ map: TEX.rock, roughness: 0.95, metalness: 0.02, color: 0xa88a6a, flatShading: true });
+    var rockMat = new THREE.MeshStandardMaterial({ map: TEX.rock, normalMap: TEX.rockNormal, roughness: 0.95, metalness: 0.02, color: 0xa88a6a, flatShading: true });
+    addMacro(rockMat, 1.4, 0.9, 0.32);
     var RN = 70;
     var rocks = new THREE.InstancedMesh(rockGeo, rockMat, RN);
     rocks.castShadow = true;
@@ -7399,8 +7440,11 @@
     })();
 
     /* far ground so there is no void under the horizon */
+    var bgTex = TEX.rock.clone();
+    bgTex.repeat.set(180, 180);
+    bgTex.needsUpdate = true;
     var baseGround = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000),
-      new THREE.MeshStandardMaterial({ color: 0x22262a, roughness: 1, metalness: 0 }));
+      new THREE.MeshStandardMaterial({ map: bgTex, color: 0x2b332e, roughness: 1, metalness: 0 }));
     baseGround.rotation.x = -PI / 2;
     baseGround.position.set(0, -0.45, -900);
     scene.add(baseGround);
