@@ -6280,20 +6280,20 @@
     var m = new THREE.ShaderMaterial({
       uniforms: { uColor: { value: new THREE.Color(color) }, uOpacity: { value: opacity } },
       vertexShader: [
-        'varying vec2 vUv; varying float vH; varying float vBody;',
-        'void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vH = clamp(-mv.z/120.0,0.0,1.0);',
+        'varying vec2 vUv; varying float vH; varying float vBody; varying float vNear;',
+        'void main(){ vUv = uv; vec4 mv = modelViewMatrix * vec4(position,1.0); vH = clamp(-mv.z/120.0,0.0,1.0); vNear = -mv.z;',
         '  vec3 nrm = normalize(normalMatrix * normal); vec3 vd = normalize(-mv.xyz);',
         '  vBody = pow(clamp(abs(dot(nrm, vd)), 0.0, 1.0), 1.4);',
         ' gl_Position = projectionMatrix * mv; }'
       ].join('\n'),
       fragmentShader: [
         'uniform vec3 uColor; uniform float uOpacity;',
-        'varying vec2 vUv; varying float vH; varying float vBody;',
+        'varying vec2 vUv; varying float vH; varying float vBody; varying float vNear;',
         'void main(){',
         '  float edge = smoothstep(0.0,0.35,vUv.x)*smoothstep(1.0,0.65,vUv.x);',
         '  float fade = pow(clamp(1.0 - vUv.y, 0.0, 1.0), 1.9);',
         '  float base = smoothstep(0.0, 0.30, vUv.y) * (1.0 - smoothstep(0.86, 1.0, vUv.y));',
-        '  float soft = pow(vBody, 0.85);',
+        '  float soft = pow(vBody, 0.85) * smoothstep(6.0, 26.0, vNear);',
         '  gl_FragColor = vec4(uColor, edge*fade*base*soft*uOpacity*(1.0-vH*0.7));',
         '}'
       ].join('\n'),
@@ -6399,9 +6399,9 @@
     for (var k = 0; k < 10; k++) {
       var s3 = (k / 10) * path.length + 40;
       var d3 = path.at(clamp(s3, 0, path.length));
-      var sp = glowSprite(0x5d7268, 40 + rnd() * 30, 0.020);
-      sp.scale.set(120 + rnd() * 60, 13 + rnd() * 6, 1);
-      sp.position.set(d3.p.x + (rnd() - 0.5) * 60, 1.8 + rnd() * 2.2, d3.p.z + (rnd() - 0.5) * 40);
+      var sp = glowSprite(0x5d7268, 40 + rnd() * 30, 0.014);
+      sp.scale.set(110 + rnd() * 50, 8 + rnd() * 4, 1);
+      sp.position.set(d3.p.x + (rnd() - 0.5) * 60, 0.9 + rnd() * 1.3, d3.p.z + (rnd() - 0.5) * 40);
       group.add(sp); mists.push(sp);
     }
 
@@ -6459,8 +6459,8 @@
     var group = new THREE.Group();
     var rnd = mulberry32(77);
     var winMat = new THREE.MeshStandardMaterial({
-      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffe6c4, emissiveIntensity: 1.35,
-      color: 0x05070c, roughness: 0.92, metalness: 0.02
+      map: TEX.windows, emissiveMap: TEX.windows, emissive: 0xffe6c4, emissiveIntensity: 0.7,
+      color: 0x030409, roughness: 0.92, metalness: 0.02
     });
     var variants = [
       new THREE.BoxGeometry(1, 1, 1),
@@ -6539,7 +6539,7 @@
       var lamp = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.14, 0.5), lampMat);
       lamp.position.set(base.x - d4.n.x * 3.2 * sdd, 8.8, base.z - d4.n.z * 3.2 * sdd);
       group.add(lamp);
-      var gs = glowSprite(0xffd9a0, 1.5, 0.14);
+      var gs = glowSprite(0xffd9a0, 0.9, 0.08);
       gs.position.copy(lamp.position); group.add(gs);
       var cone = lightCone(0xffcf9a, 13, 4.6, 0.11);
       cone.position.copy(lamp.position); cone.position.y -= 0.2;
@@ -7351,7 +7351,7 @@
 
   var ENV = {
     start: {
-      fog: 0x1a2029, density: 0.0102, sky: 'start',
+      fog: 0x101822, density: 0.0094, sky: 'start',
       hemiSky: 0xcfe0ea, hemiGround: 0x2b333a, hemiInt: 0.85,
       dirColor: 0xffd9b0, dirInt: 0.9, dirPos: [-60, 70, 40],
       tint: [1.0, 0.99, 0.97], exposure: 0.92, sat: 1.02, contrast: 1.02, vignette: 0.42,
@@ -7479,9 +7479,9 @@
     (function () {
       var rnd2 = mulberry32(555);
       var postGeo = new THREE.CylinderGeometry(0.09, 0.11, 1.05, 5);
-      var postMat = new THREE.MeshStandardMaterial({ color: 0xd8dde2, roughness: 0.8 });
+      var postMat = new THREE.MeshBasicMaterial({ color: 0xbfc5ca });
       var capGeo = new THREE.BoxGeometry(0.15, 0.09, 0.09);
-      var capMat = new THREE.MeshBasicMaterial({ color: 0xffb46a });
+      var capMat = new THREE.MeshBasicMaterial({ color: 0x6a4a33 });
       var NP = 64;
       var posts = new THREE.InstancedMesh(postGeo, postMat, NP);
       var caps = new THREE.InstancedMesh(capGeo, capMat, NP);
@@ -7497,7 +7497,7 @@
         dm.position.y = 1.02; dm.updateMatrix();
         caps.setMatrixAt(i, dm.matrix);
       }
-      scene.add(posts); scene.add(caps);
+      scene.add(posts); scene.add(caps); window.__mk = {posts: posts, caps: caps};
 
       var hillMat = new THREE.MeshStandardMaterial({ color: 0x141a23, roughness: 1 });
       for (var h = 0; h < 10; h++) {
@@ -7542,7 +7542,7 @@
     /* post: bloom + fxaa + grade */
     composer = new THREE.EffectComposer(renderer);
     composer.addPass(new THREE.RenderPass(scene, camera));
-    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.24, 0.6, 0.9);
+    bloomPass = new THREE.UnrealBloomPass(new THREE.Vector2(window.innerWidth, window.innerHeight), 0.18, 0.6, 0.92);
     composer.addPass(bloomPass);
     fxaaPass = new THREE.ShaderPass(THREE.FXAAShader);
     composer.addPass(fxaaPass);
@@ -7685,7 +7685,13 @@
     G.env.vignette = lerp(G.env.vignette, e.vignette, k);
     G.env.puddle = lerp(G.env.puddle, e.puddle, k);
     scene.fog.color.copy(G.env.fog);
-    scene.fog.density = G.env.density;
+    /* thin the haze on the fork approach so the night skyline reads as towers, not a pale cutout */
+    var fMul = 1;
+    if (G.pathKey === 'start') {
+      var ft = clamp((G.s - 330) / 118, 0, 1);
+      fMul = lerp(1, 0.17, smooth(ft));
+    }
+    scene.fog.density = G.env.density * fMul;
     hemi.intensity = G.env.hemiInt;
     dir.intensity = G.env.dirInt;
     postMat.uniforms.uTint.value.copy(G.env.tint);
