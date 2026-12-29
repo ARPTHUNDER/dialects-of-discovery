@@ -173,8 +173,8 @@ function applySky(scene, o) {
 // ---------------------------------------------------------------- routes
 const ROUTE = {
   start:   { slug: 'kloppenheim_06_puresky',       sunPower: 3.0, light: 1.0,  fog: .0014, fogTop: 22, exposure: 1.00, contrast: 1.14, saturation: 1.05, vignette: .30, bloom: .10, flare: .7, eye: 1, fill: 1.0, ao: 1, aoSize: .9 },
-  monsoon: { slug: 'kloofendal_overcast_puresky',  sunPower: 0.45, light: 1.15, fog: .0040, fogTop: 10, exposure: 1.02, contrast: 1.08, saturation: .92, vignette: .26, bloom: .06, flare: .15, eye: 1, fill: 1.25, ao: 1, aoSize: .8 },
-  city:    { slug: 'kloppenheim_02_puresky',          sunPower: 0.10, light: 0.6,  fog: .0026, fogTop: 34, exposure: 1.34, contrast: 1.20, saturation: 1.08, vignette: .46, bloom: .34, flare: .5, eye: 1, fill: .55, ao: 1, aoSize: .8 },
+  monsoon: { slug: 'kloofendal_overcast_puresky',  sunPower: 0.55, light: 1.15, fog: .0026, fogTop: 15, exposure: 1.04, contrast: 1.12, saturation: .94, vignette: .26, bloom: .06, flare: .15, eye: 1, fill: 1.15, ao: 1, aoSize: .8 },
+  city:    { slug: 'kloppenheim_02_puresky',          sunPower: 0.10, light: 0.55, back: .07, fog: .0020, fogTop: 70, exposure: 1.44, contrast: 1.28, saturation: 1.10, vignette: .48, bloom: .46, flare: .4, eye: 1, fill: .45, ao: 1, aoSize: .8 },
   desert:  { slug: 'industrial_sunset_puresky',    sunPower: 3.2, light: 1.0,  fog: .0022, fogTop: 44, exposure: 1.00, contrast: 1.15, saturation: 1.02, vignette: .30, bloom: .12, flare: .8, eye: 1, fill: 1.0, ao: 1, aoSize: .9 },
   finish:  { slug: 'kloppenheim_06_puresky',       sunPower: 3.0, light: 1.0,  fog: .0014, fogTop: 22, exposure: 1.00, contrast: 1.14, saturation: 1.05, vignette: .30, bloom: .10, flare: .7, eye: 1, fill: 1.0, ao: 1, aoSize: .9 }
 };
@@ -184,7 +184,7 @@ function attach(look, onSun) { LOOK = look; ONLOAD = onSun; }
 function route(renderer, scene, key) {
   const c = ROUTE[key] || ROUTE.start; CURRENT = key;
   if (LOOK) { const o = LOOK.o; o.fog = c.fog; o.fogTop = c.fogTop; o.contrast = c.contrast; o.saturation = c.saturation; o.vignette = c.vignette; o.bloom = c.bloom; o.flare = c.flare; o.eye = c.eye; o.fill = c.fill; o.ao = c.ao; o.aoSize = c.aoSize; o.exposure = c.exposure; }
-  loadSky(renderer, c.slug, { sunPower: c.sunPower, light: c.light, shadow: 45, map: 2048 }).then((s) => {
+  loadSky(renderer, c.slug, { sunPower: c.sunPower, light: c.light, back: c.back || 1, shadow: 45, map: 2048 }).then((s) => {
     if (CURRENT !== key) return;
     applySky(scene, s); SUN = s; if (LOOK) LOOK.o.ring = s.ring;
     if (ONLOAD) ONLOAD(s);
@@ -195,7 +195,7 @@ function route(renderer, scene, key) {
 // bring every route's sky in during the first seconds, so a switch at the fork is instant
 function preload(renderer) {
   const keys = Object.keys(ROUTE);
-  (async () => { for (const k of keys) { const c = ROUTE[k]; try { await loadSky(renderer, c.slug, { sunPower: c.sunPower, light: c.light, shadow: 45, map: 2048 }); } catch (e) {} } })();
+  (async () => { for (const k of keys) { const c = ROUTE[k]; try { await loadSky(renderer, c.slug, { sunPower: c.sunPower, light: c.light, back: c.back || 1, shadow: 45, map: 2048 }); } catch (e) {} } })();
 }
 
 // ---------------------------------------------------------------- surfaces (scanned, real size)

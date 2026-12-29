@@ -6552,13 +6552,13 @@ var Pine = (function(T){
   }
   function model(seed,detail){
     const rnd=rng(seed), trunk=accumulator(), needles=accumulator(), cards=accumulator();
-    const wood=new T.Color(0x67472e), green=[0x244831,0x385c38,0x4c6b40,0x244735,0x5d8050].map(e=>new T.Color(e));
-    const H=8.7, whorls=detail?10:4, root=[];
+    const wood=new T.Color(0x67472e), green=[0x1e3f2a,0x2c4f31,0x3c5c37,0x1f4030,0x4a6b3f,0x27482c].map(e=>new T.Color(e));
+    const H=8.7, whorls=detail?13:4, root=[];
     for(let i=0;i<=10;i++)root.push(v(Math.sin(i*0.35)*0.17,i*H/10,Math.sin(i*0.43)*0.14));
     for(let i=0;i<10;i++)tube(trunk,root[i],root[i+1],0.235*Math.pow(1-i/10,1.22)+0.017,0.235*Math.pow(1-(i+1)/10,1.22)+0.008,detail?8:5,wood,rnd);
     for(let i=0;i<whorls;i++){
-      const f=(i+0.4)/whorls, h=1.64+f*6.8+(rnd()-0.5)*0.36;
-      const width=(1.00-f)**0.81*2.46+0.24, count=(detail?Math.floor(5+2*rnd()):3), spin=rnd()*Tau;
+      const f=(i+0.35)/whorls, h=1.42+f*7.0+(rnd()-0.5)*0.62;
+      const width=(1.00-f)**0.86*2.62+0.20, count=(detail?Math.floor(6+2.6*rnd()):3), spin=rnd()*Tau;
       for(let j=0;j<count;j++){
         const a=spin+Tau*j/count+(rnd()-0.5)*0.39, dx=Math.cos(a), dz=Math.sin(a);
         const R=width*(0.57+rnd()*0.52), b0=v(0,h,0), b1=v(dx*R*0.52,h-0.19-f*0.12,dz*R*0.52), b2=v(dx*R,h-0.48+f*0.46,dz*R);
@@ -7512,6 +7512,93 @@ var Pine = (function(T){
     var mesh=new THREE.Mesh(g,mat);mesh.receiveShadow=true; parent.add(mesh);
     return mesh;
   }
+
+  /* ---------------- mountains that read as terrain ---------------- */
+  /* The massifs keep the game's own silhouette (no geometry or route change). What makes them read as
+     terrain is done in the shader: real grain and gullies from world position, a lit/scree/snow albedo
+     from the baked vertex colours, and aerial perspective that thickens with distance and with height
+     lost to the valley, using each route's own horizon colour. */
+  var MTN = { mats: [] };
+  function mountainMaterial(kind) {
+    var m = new THREE.ShaderMaterial({
+      uniforms: {
+        uSun: { value: new THREE.Vector3(0.6, 0.64, 0.3).normalize() },
+        uSunColor: { value: new THREE.Color(1.0, 0.93, 0.82) },
+        uSky: { value: new THREE.Color(0.42, 0.52, 0.66) },
+        uHaze: { value: new THREE.Color(0.78, 0.84, 0.88) },
+        uHazeK: { value: 0.00055 },
+        uHazeAmt: { value: 0.82 },
+        uHazeTop: { value: 240.0 },
+        uTree: { value: 1.0 },
+        uGain: { value: 0.85 }
+      },
+      vertexShader: [
+        'attribute vec3 color;',
+        'varying vec3 vC; varying vec3 vN; varying vec3 vW;',
+        'void main(){',
+        '  vC = color; vN = normalize(mat3(modelMatrix) * normal);',
+        '  vec4 wp = modelMatrix * vec4(position, 1.0); vW = wp.xyz;',
+        '  gl_Position = projectionMatrix * viewMatrix * wp;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uSun, uSunColor, uSky, uHaze;',
+        'uniform float uHazeK, uHazeAmt, uHazeTop, uTree, uGain;',
+        'varying vec3 vC, vN, vW;',
+        'float h21(vec2 p){ p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }',
+        'float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(h21(i), h21(i + vec2(1.0, 0.0)), f.x), mix(h21(i + vec2(0.0, 1.0)), h21(i + vec2(1.0, 1.0)), f.x), f.y); }',
+        'float fbm3(vec2 p){ float a = 0.5, s = 0.0; for (int i = 0; i < 3; i++){ s += a * vn(p); p *= 2.07; a *= 0.5; } return s; }',
+        'void main(){',
+        '  vec3 n = normalize(vN);',
+        '  float dist = length(vW - cameraPosition);',
+        /* gullies run downhill: stretch the noise along y so ridges and couloirs appear as vertical grain */
+        '  float gully = fbm3(vec2((vW.x + vW.z) * 0.0075, vW.y * 0.0030));',
+        '  float grain = fbm3(vec2(vW.x * 0.034, vW.y * 0.013 + vW.z * 0.030));',
+        '  float scree = fbm3(vec2(vW.x * 0.0055 + 3.0, vW.z * 0.0052));',
+        '  vec3 alb = vC;',
+        '  alb *= 0.56 + 0.78 * gully;',
+        '  alb *= 0.86 + 0.24 * grain;',
+        /* rock shows through where the slope is steep; loose scree gathers in the flats near the foot */
+        '  float steep = 1.0 - clamp(n.y, 0.0, 1.0);',
+        '  vec3 rock = vec3(0.26, 0.25, 0.24) * (0.45 + 1.1 * grain) * (0.80 + 0.4 * scree);',
+        '  alb = mix(alb, mix(alb, rock, 0.72), smoothstep(0.18, 0.66, steep) * 0.92);',
+        '  float d = max(dot(n, uSun), 0.0);',
+        '  float wrap = d * 0.5 + 0.5;',
+        '  vec3 lit = alb * (uSky * 0.50 + uSunColor * (0.22 + 1.05 * pow(wrap, 1.4)));',
+        '  lit = mix(lit, lit * vec3(0.62, 0.70, 0.90), smoothstep(0.22, 0.0, d) * 0.75);',
+        /* aerial perspective: thicker with distance, thicker still where the mass sits low against the valley */
+        '  float hz = 1.0 - exp(-dist * uHazeK);',
+        '  float low = 1.0 - smoothstep(0.0, uHazeTop, vW.y);',
+        '  hz = clamp(hz * (0.50 + 0.85 * low), 0.0, 0.90) * uHazeAmt;',
+        '  vec3 col = mix(lit * uGain, uHaze * (0.92 + 0.16 * low), hz);',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}'
+      ].join('\n')
+    });
+    m.fog = false;
+    MTN.mats.push(m);
+    return m;
+  }
+  function syncMountains(key) {
+    var e = ENV[key] || ENV.start, sky = REAL.SUN;
+    var hz = { start: 0x000a, monsoon: 0, city: 0, desert: 0 }[key];
+    var haze = new THREE.Color(e.fog);
+    var hk = { start: 0.00040, monsoon: 0.00055, city: 0.00030, desert: 0.00042 }[key] || 0.00045;
+    var amt = { start: 0.46, monsoon: 0.54, city: 0.40, desert: 0.50 }[key] || 0.5;
+    var top = { start: 250, monsoon: 210, city: 320, desert: 230 }[key] || 240;
+    MTN.mats.forEach(function (m) {
+      var u = m.uniforms;
+      if (sky && sky.dir) u.uSun.value.copy(sky.dir);
+      else u.uSun.value.set(0.6, 0.64, 0.3).normalize();
+      if (sky && sky.color) u.uSunColor.value.copy(sky.color);
+      u.uSky.value.setHex(e.hemiSky).multiplyScalar(0.55);
+      u.uHaze.value.copy(haze);
+      u.uHazeK.value = hk; u.uHazeAmt.value = amt; u.uHazeTop.value = top;
+      u.uTree.value = key === 'city' ? 0.0 : 1.0;
+      u.uGain.value = { start: 0.80, monsoon: 0.62, city: 0.46, desert: 0.82 }[key] || 0.75;
+    });
+  }
   function buildMountains(parent,path,opts){
     var rng=mulberry32(opts.seed||9), group=new THREE.Group(), position=[], color=[], idx=[];
     var near=new THREE.Color(opts.near||0x566e7c),far=new THREE.Color(opts.far||0x7f9097),snow=new THREE.Color(opts.snow||0xe4e9e6);
@@ -7570,13 +7657,17 @@ var Pine = (function(T){
         var sr=y/peak.h, s0=(rocky?0.56:0.40)+0.10*smoothhash(x*0.014,z*0.012,peak.seed)+(1-Math.abs(normal.y))*0.21;
         var amount=city||peak.roll?0:smooth(clamp((sr-s0)/0.12,0,1))*clamp(normal.y*1.75,0,1)*(0.45+0.85*surface);
         var col=peak.base.clone().multiplyScalar(0.61+surface*0.22+stripe*(rocky?0.22:0.11)).lerp(snow,amount);
-        col.multiplyScalar(0.71+Math.max(0,normal.dot(sun))*0.46);
+        col.multiplyScalar(0.94+Math.max(0,normal.dot(sun))*0.14);
         if(peak.roll&&!rocky&&!city){col.lerp(new THREE.Color(0x3d5535),0.66);col.multiplyScalar(0.84+0.26*smoothhash(x*0.016,z*0.018,7));}
+        if(!city&&!peak.roll){
+          var band=smooth(clamp((0.26-sr)/0.20,0,1))*clamp((smoothhash(x*0.028,z*0.026,peak.seed+3.1)-0.34)*2.1,0,1);
+          col.lerp(new THREE.Color(0x28371f),band*0.62);
+        }
         color[j]=col.r;color[j+1]=col.g;color[j+2]=col.b;
       }
     });
     Gm.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
-    var mesh=new THREE.Mesh(Gm,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,fog:false}));
+    var mesh=new THREE.Mesh(Gm,mountainMaterial(opts.seed));
     group.add(mesh);parent.add(group);return group;
   }
 
@@ -7968,7 +8059,7 @@ var Pine = (function(T){
     return mat;
   }
   function buildCity(scene, path) {
-    var group=new THREE.Group(), cityRnd=mulberry32(77), parts=[], details=[], edges=[], lamps=[], rings=[], pools=[];
+    var group=new THREE.Group(), cityRnd=mulberry32(77), parts=[], details=[], edges=[], lamps=[], rings=[], pools=[], awnings=[], bollards=[], planters=[];
     var box=new THREE.BoxGeometry(1,1,1), dummy=new THREE.Object3D(), cast=new THREE.Color();
     var palette=[0x626d80,0x516477,0x747783,0x797781,0x546980,0x5e6577,0x717f8b];
     function piece(arr,x,y,z,w,h,q,turn,col){arr.push([x,y,z,w,h,q,turn,col]);}
@@ -7994,9 +8085,25 @@ var Pine = (function(T){
         modelPart(parts,x,0,z,0,h0+main+(h-main)*0.5,0,w*0.74,h-main,dep*0.77,turn,tint);
         modelPart(details,x,0,z,0,h0+main+0.17,0,w*1.015,0.34,dep*1.015,turn,0x516073);
         modelPart(details,x,0,z,0,h0+h+0.12,0,w*0.76,0.24,dep*0.79,turn,0x768496);
+      }else if(type===2&&row===0){
+        var s1=h*0.46,s2=h*0.31,s3=h*0.23;
+        modelPart(parts,x,0,z,0,h0+s1/2,0,w,s1,dep,turn,tint);
+        modelPart(parts,x,0,z,0,h0+s1+s2/2,0,w*0.83,s2,dep*0.85,turn,tint);
+        modelPart(parts,x,0,z,0,h0+s1+s2+s3/2,0,w*0.62,s3,dep*0.67,turn,tint);
+        modelPart(details,x,0,z,0,h0+s1+0.13,0,w*0.85,0.26,dep*0.87,turn,0x5f7286);
+        modelPart(details,x,0,z,0,h0+h+0.13,0,w*0.64,0.28,dep*0.69,turn,0x768496);
       }else{
         modelPart(parts,x,0,z,0,h0+h/2,0,w,h,dep,turn,tint);
         modelPart(details,x,0,z,0,h0+h+0.10,0,w*1.016,0.2,dep*1.016,turn,0x667d8a);
+      }
+      /* roof plant: plant rooms, tanks and aerials so no tower is a clean cut against the sky */
+      if(row===0){
+        var rp=1+((i*7+row*3)%3);
+        for(var r2=0;r2<rp;r2++){
+          modelPart(details,x,0,z,(cityRnd()-0.5)*w*0.46,(h0+h)+0.55+cityRnd()*0.35,(cityRnd()-0.5)*dep*0.46,
+                    w*(0.13+cityRnd()*0.17),1.0+cityRnd()*1.3,dep*(0.11+cityRnd()*0.15),turn,0x545c66);
+        }
+        if(cityRnd()<0.55)modelPart(details,x,0,z,(cityRnd()-0.5)*w*0.36,(h0+h)+2.9,(cityRnd()-0.5)*dep*0.3,0.09,4.6,0.09,turn,0x3b424c);
       }
       if(row===0){
         // Recessed podium glazing, a continuous canopy and actual vertical façade fins.
@@ -8008,6 +8115,17 @@ var Pine = (function(T){
           var zfin=dep*(-0.47+(fn+0.25)/(type===3?7:4)*0.94);
           modelPart(details,x,0,z,-side*w*.5,h0+h*.369,zfin,0.28,h*.66,0.28,turn,0x566678);
         }
+        /* shopfronts: glazed bays with warm interiors, piers between, an awning over the pavement */
+        var bays=Math.max(2,Math.round(dep/5.4)), awCols=[0x7d2b2f,0x2f4a52,0x3c3a36,0x5a4a2c,0x24384a];
+        for(var b=0;b<bays;b++){
+          var bz=dep*(-0.5+(b+0.5)/bays), wl=cityRnd();
+          modelPart(edges,x,0,z,fx,2.20,bz,0.11,2.55,dep/bays*0.74,turn,wl<0.42?0xfff0d2:(wl<0.70?0xc4e2f0:0x33455a));
+          modelPart(details,x,0,z,fx-side*0.26,2.15,bz,0.58,2.44,0.34,turn,0x3a4148);
+        }
+        modelPart(details,x,0,z,fx-side*0.18,3.44,0,0.92,0.24,dep*0.95,turn,0x50565e);
+        modelPart(edges,x,0,z,fx-side*0.10,3.62,0,0.26,0.30,dep*0.72,turn,[0x8fd0e6,0xf0c98a,0xd8a0b8,0x9fe0c0][(i+row)%4]);
+        modelPart(awnings,x,0,z,fx-side*1.00,3.30,0,2.10,0.14,dep*0.90,turn,awCols[(i+row)%awCols.length]);
+        modelPart(details,x,0,z,fx-side*0.02,0.32,0,0.18,0.64,dep*1.02,turn,0x4a4f56);
       }
     }
     function instance(items,geom,mat,casts,receives){
@@ -8019,9 +8137,41 @@ var Pine = (function(T){
       });
       mesh.castShadow=!!casts;mesh.receiveShadow=!!receives;group.add(mesh);return mesh;
     }
+    /* lit windows: thousands of small glowing panes on the faces that look at the street,
+       each with its own warmth and brightness, so the towers stop reading as boxes with dots */
+    (function () {
+      var wr = mulberry32(4242), wins = [];
+      parts.forEach(function (a) {
+        var x = a[0], y = a[1], z = a[2], w = a[3], h = a[4], d = a[5], turn = a[6];
+        var base = y - h * 0.5;
+        var rows = Math.min(26, Math.floor((h - 3) / 3.05)), cols = Math.min(16, Math.floor(d / 2.1));
+        var c0 = Math.cos(turn), s0 = Math.sin(turn);
+        if (rows < 1 || cols < 1) return;
+        for (var r = 1; r < rows; r++) for (var c = 0; c < cols; c++) {
+          if (wr() > 0.84) continue;
+          var yy = base + 2.6 + r * 3.1, lz = (-0.5 + (c + 0.5) / cols) * d * 0.92;
+          for (var sgn = -1; sgn <= 1; sgn += 2) {
+            var lx = sgn * (w * 0.5 + 0.07);
+            wins.push([x + lx * c0 + lz * s0, yy, z - lx * s0 + lz * c0, turn + (sgn > 0 ? Math.PI / 2 : -Math.PI / 2),
+              1.15 + wr() * 0.55, 0.80 + wr() * 0.40, wr() < 0.74 ? 0xffcf92 : 0xbfd6ff, 0.40 + wr() * 0.75]);
+          }
+        }
+      });
+      var g2 = new THREE.PlaneGeometry(1, 1);
+      var m2 = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+      var im = new THREE.InstancedMesh(g2, m2, wins.length);
+      var d2 = new THREE.Object3D(), cc = new THREE.Color();
+      wins.forEach(function (v, i) {
+        d2.position.set(v[0], v[1], v[2]); d2.rotation.set(0, v[3], 0); d2.scale.set(v[4], v[5], 1); d2.updateMatrix();
+        im.setMatrixAt(i, d2.matrix);
+        cc.setHex(v[6]).multiplyScalar(v[7]); im.setColorAt(i, cc);
+      });
+      im.frustumCulled = false; group.add(im);
+    })();
     instance(parts,box,facadeMaterial(),false,false);
     instance(details,box,new THREE.MeshStandardMaterial({color:srgb(0x7b8593),roughness:0.55,metalness:0.26,emissive:0x1b2230,emissiveIntensity:0.10}),false,true);
     instance(edges,box,new THREE.MeshBasicMaterial({color:srgb(0x9aa6b2)}),false,false);
+    instance(awnings,box,new THREE.MeshStandardMaterial({roughness:0.88,metalness:0.04}),true,true);
     // A raised sidewalk and continuous curb are geometry, not a floating strip.
     for(var sign of [-1,1]){
       var sidePath={length:path.length,at:(function(sg){return function(at){var d=path.at(at);d.p.addScaledVector(d.n,(d.w/2+8.4)*sg); return d;};})(sign)};
@@ -8043,11 +8193,28 @@ var Pine = (function(T){
       piece(pools,lamp.x,0.112,lamp.z,9.4,13.5,1,yaw,li%4===0?0xd8a068:0x8fa4bb);
       
     }
+    for(var sb=0;sb<2;sb++){
+      var sg=sb?-1:1;
+      for(var s2=70;s2<path.length-30;s2+=9.5){
+        var df=path.at(s2);
+        piece(bollards,df.p.x+df.n.x*(df.w*0.5+2.55)*sg,0.45,df.p.z+df.n.z*(df.w*0.5+2.55)*sg,1,1,1,0,0x8e949b);
+      }
+      for(var s3=92;s3<path.length-50;s3+=36){
+        var dp3=path.at(s3), yaw3=Math.atan2(dp3.t.x,-dp3.t.z);
+        var px=dp3.p.x+dp3.n.x*(dp3.w*0.5+3.7)*sg, pz=dp3.p.z+dp3.n.z*(dp3.w*0.5+3.7)*sg;
+        piece(planters,px,0.33,pz,1.75,0.66,0.95,yaw3,0x6b7076);
+        piece(planters,px,0.84,pz,1.42,0.40,0.74,yaw3,0x33492f);
+        piece(planters,px+dp3.t.x*3.2,0.46,pz+dp3.t.z*3.2,1.5,0.09,0.42,yaw3,0x6e5a44);
+        piece(planters,px+dp3.t.x*3.2,0.24,pz+dp3.t.z*3.2,1.3,0.40,0.10,yaw3,0x5a5f66);
+      }
+    }
+    instance(bollards,new THREE.CylinderGeometry(0.075,0.095,0.9,8),new THREE.MeshStandardMaterial({roughness:0.55,metalness:0.35}),true,true);
+    instance(planters,box,new THREE.MeshStandardMaterial({roughness:0.9,metalness:0.06}),true,true);
     instance(lamps,new THREE.CylinderGeometry(0.069,0.13,7.60,7),new THREE.MeshStandardMaterial({roughness:0.60,metalness:0.42}),true,true);
     instance(rings,box,new THREE.MeshStandardMaterial({roughness:0.60,metalness:0.28}),true,true);
     instance(edges.slice(-54),box,new THREE.MeshBasicMaterial({color:0xffffff}),false,false);
     var lightPoolGeo=new THREE.PlaneGeometry(1,1);
-    var lightPoolMat=new THREE.MeshBasicMaterial({map:TEX.glow,transparent:true,opacity:0.115,blending:THREE.AdditiveBlending,depthWrite:false,color:0xe7dfd6});
+    var lightPoolMat=new THREE.MeshBasicMaterial({map:TEX.glow,transparent:true,opacity:0.24,blending:THREE.AdditiveBlending,depthWrite:false,color:0xe7dfd6});
     var poolMesh=new THREE.InstancedMesh(lightPoolGeo,lightPoolMat,pools.length);
     pools.forEach(function(a,i){
       dummy.position.set(a[0],a[1],a[2]);dummy.rotation.set(-PI/2,0,a[6]);dummy.scale.set(a[3],a[4],1);dummy.updateMatrix();
@@ -8322,7 +8489,7 @@ var Pine = (function(T){
   /* ---------------- glTF car ---------------- */
   function buildCarFromModel(gltf) {
     var root = new THREE.Group();
-    var keyLight = new THREE.PointLight(0xfff0e0, 0.0, 10, 2);
+    var keyLight = new THREE.PointLight(0xfff0e0, 0.30, 10, 2);
     keyLight.position.set(0.4, 3.4, 3.0);
     root.add(keyLight);
     var tilt = new THREE.Group();
@@ -8346,8 +8513,8 @@ var Pine = (function(T){
         if (n === 'paint') {
           /* lacquer: a dark, rich base, a clear coat on top, and the sky/road lying in the panels */
           var pm = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color(0x9a0d14).convertSRGBToLinear(), metalness: 0.22, roughness: 0.34,
-            clearcoat: 0.45, clearcoatRoughness: 0.09, envMapIntensity: 0.42
+            color: new THREE.Color(0x8d0b12).convertSRGBToLinear(), metalness: 0.28, roughness: 0.28,
+            clearcoat: 0.62, clearcoatRoughness: 0.055, envMapIntensity: 0.58
           });
           if (m.map) pm.map = m.map;
           pm.name = 'paint';
@@ -8355,28 +8522,150 @@ var Pine = (function(T){
           m = pm; paintMat = pm;
         } else if (n === 'glass') {
           var gm = new THREE.MeshPhysicalMaterial({
-            color: new THREE.Color(0x05070a).convertSRGBToLinear(), metalness: 0.0, roughness: 0.06,
-            envMapIntensity: 0.9, clearcoat: 0.7, clearcoatRoughness: 0.03,
-            transparent: true, opacity: 0.72
+            color: new THREE.Color(0x0b1017).convertSRGBToLinear(), metalness: 0.0, roughness: 0.05,
+            envMapIntensity: 1.15, clearcoat: 0.8, clearcoatRoughness: 0.02,
+            transparent: true, opacity: 0.60
           });
           o.material = Array.isArray(o.material) ? o.material.map(function (x) { return x === m ? gm : x; }) : gm;
           m = gm;
         } else if (n === 'chrome' || n === 'rim') {
           m.metalness = 1.0; m.roughness = 0.2; m.envMapIntensity = 0.9;
         } else if (n === 'tyre') {
-          m.color.setHex(0x090909); m.roughness = 0.97; m.metalness = 0.0; m.envMapIntensity = 0.25;
+          m.color.setHex(0x0a0b0d); m.roughness = 0.95; m.metalness = 0.0; m.envMapIntensity = 0.28;
         } else if (n === 'headlight') {
           m.emissive = new THREE.Color(0xfff2dc); m.emissiveIntensity = 0.85;
         } else if (n === 'taillight') {
-          m.emissive = new THREE.Color(0xd2081a); m.emissiveIntensity = 0.65;
+          m.emissive = new THREE.Color(0xd2081a); m.emissiveIntensity = 0.95;
         } else if (n === 'signal') {
           m.color.setHex(0x3a2a22); m.emissive = new THREE.Color(0x110800); m.emissiveIntensity = 0.2;
         } else if (n === 'trim') {
-          m.color.setHex(0x101216); m.metalness = 0.5; m.roughness = 0.5;
+          m.color.setHex(0x1c2028); m.metalness = 0.35; m.roughness = 0.42; m.envMapIntensity = 0.85;
         }
       }
     });
     body.add(model);
+
+
+    /* Detail that makes it read as a built car rather than a shell, measured against the body mesh
+       itself so nothing can sit outside the silhouette: a number plate on the real rear panel and
+       two exhaust tips under the bumper. */
+    model.updateWorldMatrix(true, true);
+    var _pts = [], _v = new THREE.Vector3();
+    model.traverse(function (o) {
+      if (!o.isMesh || !o.geometry || !o.geometry.attributes.position) return;
+      var pos = o.geometry.attributes.position, step = Math.max(1, Math.floor(pos.count / 2000));
+      for (var i = 0; i < pos.count; i += step) { _v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld); _pts.push([_v.x, _v.y, _v.z]); }
+    });
+    var _zMax = -1e9, _minY = 1e9;
+    for (var i = 0; i < _pts.length; i++) { if (_pts[i][2] > _zMax) _zMax = _pts[i][2]; if (_pts[i][1] < _minY) _minY = _pts[i][1]; }
+    var _fw = 0, _fy0 = 1e9, _fy1 = -1e9;
+    for (var i = 0; i < _pts.length; i++) {
+      var q = _pts[i];
+      if (q[2] < _zMax - 0.07) continue;
+      if (Math.abs(q[0]) > _fw) _fw = Math.abs(q[0]);
+      if (q[1] < _fy0) _fy0 = q[1];
+      if (q[1] > _fy1) _fy1 = q[1];
+    }
+    _fw *= 2;
+    var _fh = _fy1 - _fy0;
+    var _chrome = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xbfc4c9).convertSRGBToLinear(), roughness: 0.22, metalness: 1.0, envMapIntensity: 1.0 });
+    var _pc = document.createElement('canvas'); _pc.width = 256; _pc.height = 64;
+    var _px = _pc.getContext('2d');
+    _px.fillStyle = '#e9e9e2'; _px.fillRect(0, 0, 256, 64);
+    _px.fillStyle = '#14161a'; _px.fillRect(0, 0, 256, 4); _px.fillRect(0, 60, 256, 4);
+    _px.font = 'bold 38px monospace'; _px.textAlign = 'center'; _px.textBaseline = 'middle';
+    _px.fillText('MH 01 CD 4471', 128, 33);
+    var _plateTex = new THREE.CanvasTexture(_pc); if ('colorSpace' in _plateTex) _plateTex.colorSpace = THREE.SRGBColorSpace;
+    var _plate = new THREE.MeshStandardMaterial({ map: _plateTex, roughness: 0.62, metalness: 0.0, emissive: 0x26261f, emissiveIntensity: 0.20 });
+    if (_fw > 0.3) {
+      var _pw = Math.min(_fw * 0.30, 0.46), _ph = _pw * 0.26;
+      var _pm = new THREE.Mesh(new THREE.PlaneGeometry(_pw, _ph), _plate);
+      _pm.position.set(0, _fy0 + _fh * 0.34, _zMax + 0.004);
+      body.add(_pm);
+      var _sur = new THREE.Mesh(new THREE.PlaneGeometry(_pw * 1.08, _ph * 1.22), new THREE.MeshStandardMaterial({ color: new THREE.Color(0x101216).convertSRGBToLinear(), roughness: 0.6, metalness: 0.3 }));
+      _sur.position.set(0, _fy0 + _fh * 0.34, _zMax + 0.002); body.add(_sur);
+    }
+    for (var _e = -1; _e <= 1; _e += 2) {
+      var _ex = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.040, 0.08, 12), _chrome);
+      _ex.rotation.x = Math.PI / 2;
+      _ex.position.set(_e * Math.min(_fw * 0.17, 0.26), _minY + 0.32, _zMax - 0.10);
+      body.add(_ex);
+    }
+
+    /* C-pillar sails: body-coloured pillars over the outer edge of the rear glass, wide at
+       the base so they blend into the shoulder and narrowing to the roof. */
+    if (paintMat) {
+      var _sv = [], _si = [];
+      var _st = [[0.755, 0.250], [0.95, 0.190], [1.235, 0.105]];
+      [-1, 1].forEach(function (sgn) {
+        var base = _sv.length / 3;
+        for (var k = 0; k < _st.length; k++) {
+          var y = _st[k][0];
+          var z = -1.57 + 1.902 * (y - 0.82);
+          var xw = 0.745 - 0.608 * (y - 0.82);
+          var xo = xw + 0.020, xi = xo - _st[k][1];
+          _sv.push(sgn * xo + sgn * 0.005, y + 0.004, z - 0.008);
+          _sv.push(sgn * xi + sgn * 0.005, y + 0.004, z - 0.008);
+        }
+        for (var k2 = 0; k2 < _st.length - 1; k2++) {
+          var a = base + k2 * 2;
+          _si.push(a, a + 1, a + 3, a + 1, a + 2, a + 3);
+        }
+      });
+      var _sailGeo = new THREE.BufferGeometry();
+      _sailGeo.setAttribute('position', new THREE.Float32BufferAttribute(_sv, 3));
+      _sailGeo.setIndex(_si);
+      _sailGeo.computeVertexNormals();
+      var _sailMat = paintMat.clone(); _sailMat.side = THREE.DoubleSide; _sailMat.name = 'paint';
+      var _sail = new THREE.Mesh(_sailGeo, _sailMat);
+      _sail.castShadow = true; _sail.receiveShadow = true;
+      model.add(_sail);
+    }
+
+    /* Rear: boot lid shut line, a lip on the deck edge, a recessed plate and lamp housings.
+       Everything is placed on the deck surface measured from the body verts, so nothing floats. */
+    var _darkLine = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x090a0c).convertSRGBToLinear(), roughness: 0.72, metalness: 0.2 });
+    function _deckY(xq, zq) {
+      var best = -1e9;
+      for (var i = 0; i < _pts.length; i++) {
+        var q = _pts[i];
+        if (q[1] < 0.60 || q[1] > 0.95) continue;
+        if (Math.abs(q[0] - xq) < 0.14 && Math.abs(q[2] - zq) < 0.07 && q[1] > best) best = q[1];
+      }
+      return best > -1e8 ? best : 0.80;
+    }
+    function _strip(pts, w) {
+      var pv = [], pi = [];
+      for (var i = 0; i < pts.length; i++) {
+        pv.push(pts[i][0] - w * 0.5, pts[i][1], pts[i][2]);
+        pv.push(pts[i][0] + w * 0.5, pts[i][1], pts[i][2]);
+        if (i) { var a = (i - 1) * 2; pi.push(a, a + 1, a + 3, a + 1, a + 2, a + 3); }
+      }
+      var g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pv, 3));
+      g.setIndex(pi); g.computeVertexNormals();
+      return g;
+    }
+    /* two shut lines down the boot lid, and the lid's front edge across the deck */
+    [-0.60, 0.60].forEach(function (xl) {
+      var pts = [];
+      for (var z = -1.02; z >= -2.03; z -= 0.055) pts.push([xl, _deckY(xl, z) + 0.0028, z]);
+      var m = new THREE.Mesh(_strip(pts, 0.022), _darkLine); body.add(m);
+    });
+    var _cross = [];
+    for (var xc = -0.60; xc <= 0.601; xc += 0.06) _cross.push([xc, _deckY(xc, -1.02) + 0.0028, -1.02]);
+    body.add(new THREE.Mesh(_strip(_cross, 0.022), _darkLine));
+    /* lip across the deck edge so the tail has a defined top edge */
+    var _lipY = _deckY(0, -2.06);
+    var _lipGeo = new THREE.BoxGeometry(1.26, 0.011, 0.075);
+    var _lip = new THREE.Mesh(_lipGeo, paintMat || _darkLine);
+    _lip.position.set(0, _lipY + 0.0035, -2.062);
+    _lip.rotation.x = -0.02;
+    _lip.castShadow = true; _lip.receiveShadow = true;
+    body.add(_lip);
+
+    var _wheelDark = new THREE.MeshStandardMaterial({ color: new THREE.Color(0x0e1013).convertSRGBToLinear(), roughness: 0.55, metalness: 0.35, envMapIntensity: 0.5 });
+    var _wheelChrome = new THREE.MeshStandardMaterial({ color: new THREE.Color(0xbfc4c9).convertSRGBToLinear(), roughness: 0.20, metalness: 1.0, envMapIntensity: 1.0 });
 
     /* wheel pivots so they steer and spin */
     var wheels = [];
@@ -8391,7 +8680,20 @@ var Pine = (function(T){
       w.position.set(0, 0, 0);
       pivot.add(w);
       wheels.push({ pivot: pivot, front: idx < 2 });
+
+      /* wheel depth: the rim face is a flat disc, so recess a dark centre behind it and
+         put a bright lip on the rim edge. Both ride in the pivot, so they spin with the wheel. */
+      var _side = (pivot.position.x >= 0) ? 1 : -1;
+      var _hub = new THREE.Mesh(new THREE.CircleGeometry(0.196, 20), _wheelDark);
+      _hub.rotation.y = _side * PI / 2;
+      _hub.position.x = _side * 0.079;
+      pivot.add(_hub);
+      var _lip = new THREE.Mesh(new THREE.TorusGeometry(0.243, 0.013, 6, 26), _wheelChrome);
+      _lip.rotation.y = PI / 2;
+      _lip.position.x = _side * 0.100;
+      pivot.add(_lip);
     });
+
 
     /* contact shadow + headlight pool, same as the fallback car */
     var shadow = new THREE.Mesh(new THREE.PlaneGeometry(5.2, 2.9),
@@ -8520,7 +8822,7 @@ var Pine = (function(T){
 
   function buildCar() {
     var root = new THREE.Group();
-    var keyLight = new THREE.PointLight(0xfff0e0, 0.0, 8, 2);
+    var keyLight = new THREE.PointLight(0xfff0e0, 0.30, 8, 2);
     keyLight.position.set(0.5, 3.0, -2.2);
     root.add(keyLight);
     var tilt = new THREE.Group();
@@ -9238,6 +9540,7 @@ var Pine = (function(T){
       if (G.ground) G.ground.color.copy(srgb({ start: 0x51653a, monsoon: 0x566846, city: 0x3a4150, desert: 0xb99b74 }[key] || 0x6f7f52));
       REAL.route(renderer, scene, key);
       setCarEnv(key);
+      syncMountains(key);
       hemi.color.setHex(e.hemiSky); hemi.groundColor.setHex(e.hemiGround); hemi.intensity = e.hemiInt;
       dir.color.setHex(e.dirColor); dir.intensity = e.dirInt; syncSun();
       postMat.uniforms.uTint.value.copy(G.env.tint);
@@ -9249,6 +9552,7 @@ var Pine = (function(T){
     } else {
       REAL.route(renderer, scene, key);
       setCarEnv(key);
+      syncMountains(key);
     }
   }
 
